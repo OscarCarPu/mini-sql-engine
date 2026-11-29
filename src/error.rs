@@ -27,6 +27,8 @@ pub enum SqlError {
     DuplicatedColumnName {
         name: String,
     },
+    InvalidValue,
+    UnterminatedString,
 }
 
 impl fmt::Display for SqlError {
@@ -62,6 +64,8 @@ impl fmt::Display for SqlError {
             SqlError::DuplicatedColumnName { name } => {
                 write!(f, "duplicated column name: '{}'", name)
             }
+            SqlError::InvalidValue => write!(f, "Invalid type of value"),
+            SqlError::UnterminatedString => write!(f, "unterminated string literal"),
         }
     }
 }

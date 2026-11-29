@@ -6,6 +6,7 @@ use std::fmt;
 pub enum QueryResult {
     Rows(Vec<Column>, Vec<Vec<Value>>),
     Created(Table),
+    Inserted,
 }
 
 impl fmt::Display for QueryResult {
@@ -21,6 +22,7 @@ impl fmt::Display for QueryResult {
                 Ok(())
             }
             QueryResult::Created(table) => write!(f, "table '{}' created", table.name),
+            QueryResult::Inserted => write!(f, "1 row inserted"),
         }
     }
 }
@@ -34,12 +36,19 @@ impl Database {
         match statement {
             Statement::SelectAll => self.select_all(),
             Statement::CreateTable { name, columns } => Ok(self.create_table(name, columns)),
+            Statement::Insert { values, .. } => self.insert(values),
         }
     }
     fn select_all(&self) -> Result<QueryResult, SqlError> {
         let table = self.tables.first().ok_or(SqlError::NoTables)?;
         let (columns, rows) = table.select_all();
         Ok(QueryResult::Rows(columns.clone(), rows.clone()))
+    }
+
+    fn insert(&mut self, values: Vec<Value>) -> Result<QueryResult, SqlError> {
+        let table = self.tables.first_mut().ok_or(SqlError::NoTables)?;
+        table.insert(values)?;
+        Ok(QueryResult::Inserted)
     }
 
     fn create_table(&mut self, name: String, columns: Vec<Column>) -> QueryResult {
@@ -137,5 +146,55 @@ mod tests {
         let mut database = Database::default();
         let result = database.run(Statement::SelectAll);
         assert!(matches!(result, Err(SqlError::NoTables)));
+    }
+
+    #[test]
+    fn run_insert() {
+        let mut database = Database {
+            tables: vec![users_table()],
+        };
+        let statement = Statement::Insert {
+            table: "users".to_string(),
+            values: vec![Value::Int(3), Value::Text("Luis".to_string())],
+        };
+
+        let Ok(QueryResult::Inserted) = database.run(statement) else {
+            panic!("expected inserted");
+        };
+
+        assert_eq!(database.tables[0].rows.len(), 3);
+        assert_eq!(
+            database.tables[0].rows[2],
+            vec![Value::Int(3), Value::Text("Luis".to_string())]
+        );
+    }
+
+    #[test]
+    fn run_insert_no_tables() {
+        let mut database = Database::default();
+        let statement = Statement::Insert {
+            table: "users".to_string(),
+            values: vec![Value::Int(1)],
+        };
+        assert!(matches!(database.run(statement), Err(SqlError::NoTables)));
+    }
+
+    #[test]
+    fn run_insert_wrong_type() {
+        let mut database = Database {
+            tables: vec![users_table()],
+        };
+        let statement = Statement::Insert {
+            table: "users".to_string(),
+            values: vec![
+                Value::Text("x".to_string()),
+                Value::Text("Luis".to_string()),
+            ],
+        };
+        assert!(matches!(
+            database.run(statement),
+            Err(SqlError::TypeMismatch { .. })
+        ));
+        assert_eq!(database.tables[0].rows.len(), 2);
     }
 }

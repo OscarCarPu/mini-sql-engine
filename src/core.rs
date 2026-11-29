@@ -83,12 +83,19 @@ impl Table {
         }
     }
 
-    pub fn insert(&mut self, row: Vec<Value>) -> Result<(), SqlError> {
+    pub fn insert(&mut self, mut row: Vec<Value>) -> Result<(), SqlError> {
         if row.len() != self.columns.len() {
             return Err(SqlError::ColumnCountMismatch {
                 expected: self.columns.len(),
                 got: row.len(),
             });
+        }
+        for (value, col) in row.iter_mut().zip(&self.columns) {
+            if let Value::Int(i) = *value
+                && col.data_type == DataType::Float
+            {
+                *value = Value::Float(i as f64);
+            }
         }
         for (r, col) in row.iter().zip(self.columns.iter()) {
             if let Some(row_type) = r.data_type()
@@ -171,6 +178,20 @@ mod tests {
             })
         );
         assert_eq!(table.rows.len(), 0);
+    }
+
+    #[test]
+    fn insert_int_into_float() {
+        let mut table = Table::create(
+            "scores".to_string(),
+            vec![Column {
+                name: "score".to_string(),
+                data_type: DataType::Float,
+            }],
+        );
+
+        assert_eq!(table.insert(vec![Value::Int(2)]), Ok(()));
+        assert_eq!(table.rows, vec![vec![Value::Float(2.0)]]);
     }
 
     #[test]

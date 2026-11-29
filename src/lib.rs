@@ -57,4 +57,20 @@ mod tests {
         assert_eq!(created, "table 'PETS' created");
         assert_eq!(selected, "id(Int) | name(Text)\n");
     }
+
+    #[test]
+    fn create_insert_select_query() {
+        let mut database = Database::default();
+
+        assert!(execute("CREATE TABLE pets (id INT, name TEXT);", &mut database).is_ok());
+        let Ok(inserted) = execute("INSERT INTO pets VALUES (1, 'Toby');", &mut database) else {
+            panic!("Got error on insert");
+        };
+        let Ok(selected) = execute("select *", &mut database) else {
+            panic!("Got error on select");
+        };
+
+        assert_eq!(inserted, "1 row inserted");
+        assert_eq!(selected, "id(Int) | name(Text)\n1 | Toby\n");
+    }
 }

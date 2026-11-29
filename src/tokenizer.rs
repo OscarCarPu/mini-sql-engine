@@ -7,13 +7,21 @@ pub enum Token {
     Select,
     Star,
     Create,
+    Insert,
+    Into,
+    Values,
     Open,
     Close,
     Comma,
     Semicolon,
     Table,
     Type(DataType),
-    Name(String),
+    Int(i64),
+    Float(f64),
+    Text(String),
+    Bool(bool),
+    Ident(String),
+    Null,
 }
 
 impl fmt::Display for Token {
@@ -23,42 +31,77 @@ impl fmt::Display for Token {
             Token::Star => "*",
             Token::Create => "CREATE",
             Token::Table => "TABLE",
+            Token::Insert => "INSERT",
+            Token::Into => "INTO",
+            Token::Values => "VALUES",
             Token::Open => "(",
             Token::Close => ")",
             Token::Comma => ",",
             Token::Semicolon => ";",
             Token::Type(data_type) => return write!(f, "{}", data_type),
-            Token::Name(n) => n,
+            Token::Text(n) => return write!(f, "'{}'", n),
+            Token::Ident(n) => n,
+            Token::Null => "NULL",
+            Token::Int(n) => return write!(f, "{}", n),
+            Token::Float(n) => return write!(f, "{}", n),
+            Token::Bool(b) => return write!(f, "{}", b),
         };
         write!(f, "{}", t)
     }
 }
 
 pub fn tokenize(query: &str) -> Result<Vec<Token>, SqlError> {
-    let spaced = query
-        .replace('(', " ( ")
-        .replace(')', " ) ")
-        .replace(',', " , ")
-        .replace(';', " ; ");
-    let mut tokens: Vec<Token> = Vec::new();
-    for word in spaced.split_whitespace() {
-        match word.to_uppercase().as_str() {
-            "SELECT" => tokens.push(Token::Select),
-            "*" => tokens.push(Token::Star),
-            "TABLE" => tokens.push(Token::Table),
-            "CREATE" => tokens.push(Token::Create),
-            "INT" => tokens.push(Token::Type(DataType::Int)),
-            "FLOAT" => tokens.push(Token::Type(DataType::Float)),
-            "TEXT" => tokens.push(Token::Type(DataType::Text)),
-            "BOOL" => tokens.push(Token::Type(DataType::Bool)),
-            "(" => tokens.push(Token::Open),
-            ")" => tokens.push(Token::Close),
-            "," => tokens.push(Token::Comma),
-            ";" => tokens.push(Token::Semicolon),
-            _ => tokens.push(Token::Name(word.to_string())),
+    if query.matches('\'').count() % 2 == 1 {
+        return Err(SqlError::UnterminatedString);
+    }
+    let mut tokens = Vec::new();
+    for (i, part) in query.split('\'').enumerate() {
+        if i % 2 == 1 {
+            tokens.push(Token::Text(part.to_string()));
+            continue;
+        }
+        let spaced = part
+            .replace('(', " ( ")
+            .replace(')', " ) ")
+            .replace(',', " , ")
+            .replace(';', " ; ");
+        for word in spaced.split_whitespace() {
+            tokens.push(word_token(word));
         }
     }
     Ok(tokens)
+}
+
+fn word_token(word: &str) -> Token {
+    if let Ok(int) = word.parse::<i64>() {
+        return Token::Int(int);
+    }
+    if let Ok(float) = word.parse::<f64>()
+        && float.is_finite()
+    {
+        return Token::Float(float);
+    }
+    match word.to_uppercase().as_str() {
+        "SELECT" => Token::Select,
+        "*" => Token::Star,
+        "TABLE" => Token::Table,
+        "CREATE" => Token::Create,
+        "INSERT" => Token::Insert,
+        "INTO" => Token::Into,
+        "VALUES" => Token::Values,
+        "INT" => Token::Type(DataType::Int),
+        "FLOAT" => Token::Type(DataType::Float),
+        "TEXT" => Token::Type(DataType::Text),
+        "BOOL" => Token::Type(DataType::Bool),
+        "TRUE" => Token::Bool(true),
+        "FALSE" => Token::Bool(false),
+        "NULL" => Token::Null,
+        "(" => Token::Open,
+        ")" => Token::Close,
+        "," => Token::Comma,
+        ";" => Token::Semicolon,
+        _ => Token::Ident(word.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -81,11 +124,11 @@ mod tests {
             Ok(vec![
                 Token::Create,
                 Token::Table,
-                Token::Name("USERS".to_string()),
+                Token::Ident("USERS".to_string()),
                 Token::Open,
-                Token::Name("id".to_string()),
+                Token::Ident("id".to_string()),
                 Token::Type(DataType::Int),
-                Token::Name("name".to_string()),
+                Token::Ident("name".to_string()),
                 Token::Type(DataType::Text),
                 Token::Close,
             ])
@@ -101,16 +144,93 @@ mod tests {
             Ok(vec![
                 Token::Create,
                 Token::Table,
-                Token::Name("USERS".to_string()),
+                Token::Ident("USERS".to_string()),
                 Token::Open,
-                Token::Name("id".to_string()),
+                Token::Ident("id".to_string()),
                 Token::Type(DataType::Int),
                 Token::Comma,
-                Token::Name("name".to_string()),
+                Token::Ident("name".to_string()),
                 Token::Type(DataType::Text),
                 Token::Close,
                 Token::Semicolon
             ])
         )
+    }
+
+    #[test]
+    fn tokenize_insert_values() {
+        let result = tokenize("insert INTO users VALUES (3, 'Ana', 3.45, true);");
+
+        assert_eq!(
+            result,
+            Ok(vec![
+                Token::Insert,
+                Token::Into,
+                Token::Ident("users".to_string()),
+                Token::Values,
+                Token::Open,
+                Token::Int(3),
+                Token::Comma,
+                Token::Text("Ana".to_string()),
+                Token::Comma,
+                Token::Float(3.45),
+                Token::Comma,
+                Token::Bool(true),
+                Token::Close,
+                Token::Semicolon
+            ])
+        )
+    }
+
+    #[test]
+    fn tokenize_quoted_text() {
+        let result = tokenize("VALUES ('Ana Maria', '123', 'select', 'null', NULL)");
+
+        assert_eq!(
+            result,
+            Ok(vec![
+                Token::Values,
+                Token::Open,
+                Token::Text("Ana Maria".to_string()),
+                Token::Comma,
+                Token::Text("123".to_string()),
+                Token::Comma,
+                Token::Text("select".to_string()),
+                Token::Comma,
+                Token::Text("null".to_string()),
+                Token::Comma,
+                Token::Null,
+                Token::Close,
+            ])
+        )
+    }
+
+    #[test]
+    fn tokenize_unterminated_string() {
+        assert_eq!(tokenize("VALUES ('Ana)"), Err(SqlError::UnterminatedString));
+    }
+
+    #[test]
+    fn tokenize_bool_any_case() {
+        assert_eq!(
+            tokenize("TRUE false True"),
+            Ok(vec![
+                Token::Bool(true),
+                Token::Bool(false),
+                Token::Bool(true)
+            ])
+        );
+    }
+
+    #[test]
+    fn tokenize_nan_inf_are_names() {
+        assert_eq!(
+            tokenize("NaN inf infinity"),
+            Ok(vec![
+                Token::Ident("NaN".to_string()),
+                Token::Ident("inf".to_string()),
+                Token::Ident("infinity".to_string()),
+            ])
+        );
     }
 }
