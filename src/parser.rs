@@ -43,7 +43,12 @@ fn parse_create(tokens: &[Token]) -> Result<Statement, SqlError> {
     if let Some(duplicated) = columns
         .iter()
         .enumerate()
-        .find(|(i, c)| columns.iter().skip(i + 1).any(|o| o.name == c.name))
+        .find(|(i, c)| {
+            columns
+                .iter()
+                .skip(i + 1)
+                .any(|o| o.name.eq_ignore_ascii_case(&c.name))
+        })
         .map(|(_, c)| &c.name)
     {
         return Err(SqlError::DuplicatedColumnName {
@@ -134,5 +139,15 @@ mod tests {
             parse_str("CREATE TABLE users ()"),
             Err(SqlError::InvalidColumnDefinition)
         );
+    }
+
+    #[test]
+    fn create_duplicated_column() {
+        assert_eq!(
+            parse_str("CREATE TABLE users (id INT, Id TEXT)"),
+            Err(SqlError::DuplicatedColumnName {
+                name: "id".to_string()
+            })
+        )
     }
 }
