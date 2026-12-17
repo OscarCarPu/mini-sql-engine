@@ -3,9 +3,19 @@ use crate::{Column, SqlError, Value};
 
 #[derive(Debug, PartialEq)]
 pub enum Statement {
-    SelectAll,
-    CreateTable { name: String, columns: Vec<Column> },
-    Insert { table: String, values: Vec<Value> },
+    Select {
+        table: String,
+        columns: Vec<String>,
+        distinct: bool,
+    },
+    CreateTable {
+        name: String,
+        columns: Vec<Column>,
+    },
+    Insert {
+        table: String,
+        values: Vec<Value>,
+    },
 }
 
 pub fn parse(tokens: &[Token]) -> Result<Statement, SqlError> {
@@ -14,7 +24,16 @@ pub fn parse(tokens: &[Token]) -> Result<Statement, SqlError> {
         _ => tokens,
     };
     match tokens {
-        [Token::Select, Token::Star] => Ok(Statement::SelectAll),
+        [
+            Token::Select,
+            Token::Distinct,
+            rest @ ..,
+            Token::From,
+            Token::Ident(table),
+        ] => parse_select(table, rest, true),
+        [Token::Select, rest @ .., Token::From, Token::Ident(table)] => {
+            parse_select(table, rest, false)
+        }
         [Token::Create, Token::Table, rest @ ..] => parse_create(rest),
         [
             Token::Insert,
@@ -36,6 +55,24 @@ fn parse_value(tokens: &[Token]) -> Result<Value, SqlError> {
         [Token::Text(text)] => Ok(Value::Text(text.clone())),
         _ => Err(SqlError::InvalidValue),
     }
+}
+
+fn parse_select(table: &str, tokens: &[Token], distinct: bool) -> Result<Statement, SqlError> {
+    let columns = match tokens {
+        [Token::Star] => Vec::new(),
+        _ => tokens
+            .split(|token| *token == Token::Comma)
+            .map(|column| match column {
+                [Token::Ident(name)] => Ok(name.clone()),
+                _ => Err(SqlError::InvalidSelect),
+            })
+            .collect::<Result<Vec<String>, SqlError>>()?,
+    };
+    Ok(Statement::Select {
+        table: table.to_string(),
+        columns,
+        distinct,
+    })
 }
 
 fn parse_insert(table: &str, tokens: &[Token]) -> Result<Statement, SqlError> {
@@ -124,10 +161,56 @@ mod tests {
         parse(&tokenize(sql)?)
     }
 
+    fn select(columns: &[&str], distinct: bool) -> Statement {
+        Statement::Select {
+            table: "users".to_string(),
+            columns: columns.iter().map(|name| name.to_string()).collect(),
+            distinct,
+        }
+    }
+
     #[test]
     fn select_all() {
-        assert_eq!(parse_str("SELECT *"), Ok(Statement::SelectAll));
-        assert_eq!(parse_str("select *;"), Ok(Statement::SelectAll));
+        assert_eq!(parse_str("SELECT * FROM users"), Ok(select(&[], false)));
+        assert_eq!(parse_str("select * from users;"), Ok(select(&[], false)));
+    }
+
+    #[test]
+    fn select_columns() {
+        assert_eq!(
+            parse_str("SELECT id, name FROM users"),
+            Ok(select(&["id", "name"], false))
+        );
+    }
+
+    #[test]
+    fn select_distinct() {
+        assert_eq!(
+            parse_str("SELECT DISTINCT name FROM users"),
+            Ok(select(&["name"], true))
+        );
+        assert_eq!(
+            parse_str("SELECT DISTINCT * FROM users"),
+            Ok(select(&[], true))
+        );
+    }
+
+    #[test]
+    fn select_invalid_columns() {
+        for sql in [
+            "SELECT FROM users",
+            "SELECT DISTINCT FROM users",
+            "SELECT id, FROM users",
+            "SELECT id name FROM users",
+            "SELECT *, id FROM users",
+        ] {
+            assert_eq!(parse_str(sql), Err(SqlError::InvalidSelect), "{sql}");
+        }
+    }
+
+    #[test]
+    fn select_without_from() {
+        assert_eq!(parse_str("SELECT *"), Err(SqlError::UnsupportedQuery));
     }
 
     #[test]

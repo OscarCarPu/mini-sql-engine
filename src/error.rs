@@ -29,6 +29,13 @@ pub enum SqlError {
     },
     InvalidValue,
     UnterminatedString,
+    InvalidSelect,
+    TableNotFound {
+        name: String,
+    },
+    ColumnNotFound {
+        name: String,
+    },
 }
 
 impl fmt::Display for SqlError {
@@ -66,6 +73,9 @@ impl fmt::Display for SqlError {
             }
             SqlError::InvalidValue => write!(f, "Invalid type of value"),
             SqlError::UnterminatedString => write!(f, "unterminated string literal"),
+            SqlError::InvalidSelect => write!(f, "invalid select"),
+            SqlError::TableNotFound { name } => write!(f, "table '{}' not found", name),
+            SqlError::ColumnNotFound { name } => write!(f, "column '{}' not found", name),
         }
     }
 }

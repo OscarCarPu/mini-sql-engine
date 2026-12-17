@@ -36,7 +36,7 @@ mod tests {
             tables: vec![table],
         };
 
-        let Ok(output) = execute("select *", &mut database) else {
+        let Ok(output) = execute("select * from users", &mut database) else {
             panic!("Got error on select ");
         };
 
@@ -50,7 +50,7 @@ mod tests {
         let Ok(created) = execute("CREATE TABLE PETS ( id INT, name TEXT);", &mut database) else {
             panic!("Got error on create pets");
         };
-        let Ok(selected) = execute("select *", &mut database) else {
+        let Ok(selected) = execute("select * from pets", &mut database) else {
             panic!("Got error on select")
         };
 
@@ -66,7 +66,7 @@ mod tests {
         let Ok(inserted) = execute("INSERT INTO pets VALUES (1, 'Toby');", &mut database) else {
             panic!("Got error on insert");
         };
-        let Ok(selected) = execute("select *", &mut database) else {
+        let Ok(selected) = execute("select * from pets", &mut database) else {
             panic!("Got error on select");
         };
 

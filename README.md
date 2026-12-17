@@ -36,7 +36,7 @@ flowchart TD
 - [x] Store data in memory (one table, typed columns, `CREATE TABLE`, `INSERT`, `INT`, `FLOAT`, `TEXT`, `BOOL`)
 - [x] Interactive terminal (REPL)
 - [x] Own error type (`SqlError` enum) instead of `String` errors
-- [ ] `SELECT` with column lists, `*`, aliases, `DISTINCT`
+- [x] `SELECT` with column lists, `*`, `DISTINCT`
 - [ ] `WHERE` with basic operators (`=`, `!=`, `<`, `>`, `AND`, `OR`, `NOT`, `IS NULL`)
 - [ ] `ORDER BY` and `LIMIT`
 - [ ] Aggregates: `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`

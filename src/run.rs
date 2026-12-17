@@ -34,20 +34,40 @@ pub struct Database {
 impl Database {
     pub fn run(&mut self, statement: Statement) -> Result<QueryResult, SqlError> {
         match statement {
-            Statement::SelectAll => self.select_all(),
+            Statement::Select {
+                table,
+                columns,
+                distinct,
+            } => self.select(&table, &columns, distinct),
             Statement::CreateTable { name, columns } => Ok(self.create_table(name, columns)),
-            Statement::Insert { values, .. } => self.insert(values),
+            Statement::Insert { table, values } => self.insert(&table, values),
         }
     }
-    fn select_all(&self) -> Result<QueryResult, SqlError> {
-        let table = self.tables.first().ok_or(SqlError::NoTables)?;
-        let (columns, rows) = table.select_all();
-        Ok(QueryResult::Rows(columns.clone(), rows.clone()))
+
+    fn find_table(&mut self, name: &str) -> Result<&mut Table, SqlError> {
+        if self.tables.is_empty() {
+            return Err(SqlError::NoTables);
+        }
+        self.tables
+            .iter_mut()
+            .find(|t| t.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| SqlError::TableNotFound {
+                name: name.to_string(),
+            })
     }
 
-    fn insert(&mut self, values: Vec<Value>) -> Result<QueryResult, SqlError> {
-        let table = self.tables.first_mut().ok_or(SqlError::NoTables)?;
-        table.insert(values)?;
+    fn select(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        distinct: bool,
+    ) -> Result<QueryResult, SqlError> {
+        let (columns, rows) = self.find_table(table)?.select(columns, distinct)?;
+        Ok(QueryResult::Rows(columns, rows))
+    }
+
+    fn insert(&mut self, table: &str, values: Vec<Value>) -> Result<QueryResult, SqlError> {
+        self.find_table(table)?.insert(values)?;
         Ok(QueryResult::Inserted)
     }
 
@@ -91,12 +111,20 @@ mod tests {
         table
     }
 
+    fn select_users() -> Statement {
+        Statement::Select {
+            table: "USERS".to_string(),
+            columns: Vec::new(),
+            distinct: false,
+        }
+    }
+
     #[test]
     fn run() {
         let mut database = Database {
             tables: vec![users_table()],
         };
-        let Ok(QueryResult::Rows(columns, rows)) = database.run(Statement::SelectAll) else {
+        let Ok(QueryResult::Rows(columns, rows)) = database.run(select_users()) else {
             panic!("expected rows");
         };
 
@@ -144,7 +172,7 @@ mod tests {
     #[test]
     fn run_select_no_tables() {
         let mut database = Database::default();
-        let result = database.run(Statement::SelectAll);
+        let result = database.run(select_users());
         assert!(matches!(result, Err(SqlError::NoTables)));
     }
 
@@ -196,5 +224,20 @@ mod tests {
             Err(SqlError::TypeMismatch { .. })
         ));
         assert_eq!(database.tables[0].rows.len(), 2);
+    }
+
+    #[test]
+    fn run_unknown_table() {
+        let mut database = Database {
+            tables: vec![users_table()],
+        };
+        let statement = Statement::Insert {
+            table: "pets".to_string(),
+            values: vec![Value::Int(1)],
+        };
+        assert!(matches!(
+            database.run(statement),
+            Err(SqlError::TableNotFound { .. })
+        ));
     }
 }

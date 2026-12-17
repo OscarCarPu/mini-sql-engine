@@ -15,6 +15,8 @@ pub enum Token {
     Comma,
     Semicolon,
     Table,
+    From,
+    Distinct,
     Type(DataType),
     Int(i64),
     Float(f64),
@@ -31,6 +33,8 @@ impl fmt::Display for Token {
             Token::Star => "*",
             Token::Create => "CREATE",
             Token::Table => "TABLE",
+            Token::From => "FROM",
+            Token::Distinct => "DISTINCT",
             Token::Insert => "INSERT",
             Token::Into => "INTO",
             Token::Values => "VALUES",
@@ -85,6 +89,8 @@ fn word_token(word: &str) -> Token {
         "SELECT" => Token::Select,
         "*" => Token::Star,
         "TABLE" => Token::Table,
+        "FROM" => Token::From,
+        "DISTINCT" => Token::Distinct,
         "CREATE" => Token::Create,
         "INSERT" => Token::Insert,
         "INTO" => Token::Into,
@@ -230,6 +236,20 @@ mod tests {
                 Token::Ident("NaN".to_string()),
                 Token::Ident("inf".to_string()),
                 Token::Ident("infinity".to_string()),
+            ])
+        );
+    }
+
+    #[test]
+    fn tokenize_select_distinct() {
+        assert_eq!(
+            tokenize("select distinct name from users"),
+            Ok(vec![
+                Token::Select,
+                Token::Distinct,
+                Token::Ident("name".to_string()),
+                Token::From,
+                Token::Ident("users".to_string()),
             ])
         );
     }

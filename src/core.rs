@@ -112,8 +112,55 @@ impl Table {
         Ok(())
     }
 
-    pub fn select_all(&self) -> (&Vec<Column>, &Vec<Vec<Value>>) {
-        (&self.columns, &self.rows)
+    /// An empty `columns` means all of them (`SELECT *`).
+    pub fn select(
+        &self,
+        columns: &[String],
+        distinct: bool,
+    ) -> Result<(Vec<Column>, Vec<Vec<Value>>), SqlError> {
+        let (selected, mut rows) = if columns.is_empty() {
+            (self.columns.clone(), self.rows.clone())
+        } else {
+            self.project(columns)?
+        };
+        if distinct {
+            let mut unique: Vec<Vec<Value>> = Vec::new();
+            for row in rows {
+                if !unique.contains(&row) {
+                    unique.push(row);
+                }
+            }
+            rows = unique;
+        }
+        Ok((selected, rows))
+    }
+
+    fn project(&self, columns: &[String]) -> Result<(Vec<Column>, Vec<Vec<Value>>), SqlError> {
+        let mut positions = Vec::new();
+        let mut selected = Vec::new();
+        for wanted in columns {
+            let (position, column) = self
+                .columns
+                .iter()
+                .enumerate()
+                .find(|(_, c)| c.name.eq_ignore_ascii_case(wanted))
+                .ok_or_else(|| SqlError::ColumnNotFound {
+                    name: wanted.clone(),
+                })?;
+            positions.push(position);
+            selected.push(column.clone());
+        }
+        let rows = self
+            .rows
+            .iter()
+            .map(|row| {
+                positions
+                    .iter()
+                    .filter_map(|&i| row.get(i).cloned())
+                    .collect()
+            })
+            .collect();
+        Ok((selected, rows))
     }
 }
 
@@ -212,5 +259,66 @@ mod tests {
             })
         );
         assert_eq!(table.rows.len(), 0);
+    }
+
+    fn filled_table() -> Table {
+        let mut table = users_table();
+        for (id, name) in [(1, "Ana"), (2, "Ana"), (1, "Ana")] {
+            let row = vec![Value::Int(id), Value::Text(name.to_string())];
+            assert_eq!(table.insert(row), Ok(()));
+        }
+        table
+    }
+
+    #[test]
+    fn select_all_columns() {
+        let table = filled_table();
+
+        let result = table.select(&[], false);
+
+        assert_eq!(result, Ok((table.columns.clone(), table.rows.clone())));
+    }
+
+    #[test]
+    fn select_columns_in_order() {
+        let table = filled_table();
+
+        let result = table.select(&["NAME".to_string(), "id".to_string()], false);
+
+        let Ok((columns, rows)) = result else {
+            panic!("expected rows");
+        };
+        let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["name", "id"]);
+        assert_eq!(
+            rows.first(),
+            Some(&vec![Value::Text("Ana".to_string()), Value::Int(1)])
+        );
+        assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn select_distinct() {
+        let table = filled_table();
+
+        let all = table.select(&[], true).map(|(_, rows)| rows.len());
+        let names = table
+            .select(&["name".to_string()], true)
+            .map(|(_, rows)| rows);
+
+        assert_eq!(all, Ok(2));
+        assert_eq!(names, Ok(vec![vec![Value::Text("Ana".to_string())]]));
+    }
+
+    #[test]
+    fn select_unknown_column() {
+        let result = users_table().select(&["age".to_string()], false);
+
+        assert_eq!(
+            result,
+            Err(SqlError::ColumnNotFound {
+                name: "age".to_string()
+            })
+        );
     }
 }
